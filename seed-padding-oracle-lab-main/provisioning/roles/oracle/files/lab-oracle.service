@@ -1,0 +1,11 @@
+[Unit]
+Description=Padding oracle servers (Level 1: 5000, Level 2: 6000)
+After=network-online.target
+
+[Service]
+ExecStart=/opt/lab/oracle.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

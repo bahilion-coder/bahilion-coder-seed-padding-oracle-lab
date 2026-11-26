@@ -1,0 +1,17 @@
+---
+- name: Configure oracle
+  hosts: oracle
+  become: true
+  roles:
+    - role: oracle
+
+- name: Configure attacker
+  hosts: attacker
+  become: true
+  roles:
+    - role: user-access
+      user_access_username: seed
+      user_access_password: dees
+      user_access_sudo: False   # nothing in this lab needs root on the student machine
+    - role: chrony
+    - role: attacker

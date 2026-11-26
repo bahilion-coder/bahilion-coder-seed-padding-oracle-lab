@@ -1,0 +1,198 @@
+{
+  "title": "Padding Oracle Attack Lab",
+  "description": "Four automatically graded missions on the CBC padding oracle attack (SEED Labs): padding, manual attack, automated attack on Level 1 and Level 2. Every sandbox has its own secrets.",
+  "prerequisites": [
+    "Basic Linux command line",
+    "Introductory Python programming",
+    "Basics of AES and CBC mode"
+  ],
+  "outcomes": [
+    "Explain PKCS#7 padding and CBC decryption.",
+    "Derive the intermediate value of a block with a padding oracle, byte by byte.",
+    "Automate the padding oracle attack and recover a complete message.",
+    "Explain why distinguishing valid from invalid padding breaks CBC encryption."
+  ],
+  "state": "UNRELEASED",
+  "show_stepper_bar": true,
+  "levels": [
+    {
+      "title": "Introduction and safety rules",
+      "level_type": "INFO_LEVEL",
+      "order": 0,
+      "estimated_duration": 3,
+      "minimal_possible_solve_time": null,
+      "content": "# Padding Oracle Attack Lab\n\nYou are a junior cryptanalyst in an isolated training network. A server decrypts AES-CBC ciphertexts and only tells you whether the **padding** is valid. That one bit of information is enough to recover the secret message without the key. **Flags are different in every sandbox.**\n\n## Rules\n- Work only inside this sandbox. Never attack systems outside it.\n- You work **only on the `attacker` machine** (SEED Ubuntu 20.04). The `oracle` is a *user machine*: you reach it with TCP connections (`nc`, Python sockets), never with a shell.\n- Starter code, the Mission 1 files and a short reference are in `~/lab`.\n\n## Network map (10.1.26.0/24)\n| Machine | Address | Role |\n|---|---|---|\n| attacker | 10.1.26.10 | your SEED workstation |\n| oracle | 10.1.26.11 | Level-1 oracle (port 5000) and Level-2 oracle (port 6000) |\n| router | 10.1.26.1 | gateway of the lab network |\n\n## Oracle protocol\nOn connect the oracle prints `hex(IV + ciphertext)`. Send a line `hex(IV + ciphertext)` and it answers `Valid` or `Invalid` (PKCS#7 padding check after AES-128-CBC decryption). Level 1 has a fixed key and IV. Level 2 generates a **new key and IV for every connection** (stay inside one connection).\n\n## Grading\nThe four missions are worth **20 points** in total (the platform shows 200 internal points: divide by 10). Hints cost 0.5, 1 and 2 points at most; asking for a solution costs the whole mission. A mission never goes below 0. The questions of the lab handout go into your written report and do not change the practical grade."
+    },
+    {
+      "title": "Get access to the SEED workstation",
+      "level_type": "ACCESS_LEVEL",
+      "order": 1,
+      "estimated_duration": 2,
+      "minimal_possible_solve_time": null,
+      "passkey": "start",
+      "cloud_content": "Your first task is to access the sandbox where you will complete all following tasks. After you have connected, submit the answer **`start`**.\n\n### Sandbox access\n1. In the topology overview on the right, right-click on **`attacker`** and choose **Open GUI** (or connect over SSH).\n2. Log in with username **`seed`** and password **`dees`**.\n\nYou work only on `attacker`. Starter code and a short reference are in `~/lab` (`cat ~/lab/README.txt`).",
+      "local_content": "Cloud sandbox access is required for this scenario."
+    },
+    {
+      "title": "Mission 1 – Get familiar with padding",
+      "level_type": "TRAINING_LEVEL",
+      "order": 2,
+      "estimated_duration": 20,
+      "minimal_possible_solve_time": null,
+      "answer": null,
+      "answer_variable_name": "flag_m1_padding",
+      "variant_answers": true,
+      "content": "## Objective\nPKCS#7 pads the last block. See it with your own eyes.\n\n1. Create files of 5, 10 and 16 bytes (`echo -n \"12345\" > P`), encrypt each with `openssl enc -aes-128-cbc -e -in P -out C` and decrypt with `-d -nopad`; show the result with `xxd`. *(Report question: what padding is added? Why is a full block of padding added to the 16-byte file?)*\n2. In `~/lab/task1` you find `secret.enc` (AES-128-CBC), `key.txt` and `iv.txt` (hex). Decrypt it **without removing the padding**:\n```\nopenssl enc -aes-128-cbc -d -nopad -K $(cat key.txt) -iv $(cat iv.txt) -in secret.enc | xxd\n```\n3. The text before the padding bytes is the secret sentence.\n\n**Submit:** the sentence (without the padding bytes).",
+      "solution": "cd ~/lab/task1; openssl enc -aes-128-cbc -d -K $(cat key.txt) -iv $(cat iv.txt) -in secret.enc  (or with -nopad and strip the padding). Submit the sentence.",
+      "solution_penalized": true,
+      "hints": [
+        {
+          "title": "Key and IV",
+          "content": "The key and the IV are in hex. `openssl` needs the capital options `-K` and `-iv` for raw hex values (not a password).",
+          "hint_penalty": 5,
+          "order": 0
+        },
+        {
+          "title": "Command",
+          "content": "`openssl enc -aes-128-cbc -d -nopad -K $(cat key.txt) -iv $(cat iv.txt) -in secret.enc`",
+          "hint_penalty": 10,
+          "order": 1
+        },
+        {
+          "title": "Reading the result",
+          "content": "The last bytes are padding (e.g. `0b0b…`). The text in front of them is the sentence; submit it without the padding.",
+          "hint_penalty": 15,
+          "order": 2
+        }
+      ],
+      "incorrect_answer_limit": 10,
+      "attachments": [],
+      "max_score": 30,
+      "reference_solution": [],
+      "mitre_techniques": [],
+      "expected_commands": [],
+      "commands_required": false
+    },
+    {
+      "title": "Mission 2 – Manual padding oracle attack (Level 1)",
+      "level_type": "TRAINING_LEVEL",
+      "order": 3,
+      "estimated_duration": 40,
+      "minimal_possible_solve_time": null,
+      "answer": null,
+      "answer_variable_name": "flag_m2_manual",
+      "variant_answers": true,
+      "content": "## Objective\nDerive **D2** (the AES decryption output of the second ciphertext block) byte by byte with the Level-1 oracle (10.1.26.11, port 5000).\n\n`nc 10.1.26.11 5000` prints `IV + C1 + C2` (48 bytes in hex). The skeleton `~/lab/manual_attack.py` sends `IV + CC1 + C2` with a modified `CC1`. When `D2 ⊕ CC1` has valid padding the oracle answers `Valid`. Do it manually: find D2[15], then D2[14], … (the handout asks for **at least 6 bytes**; the key and IV of Level 1 do not change between connections).\n\n**Prove it:** connect to port 5000 and send the line `ANSWER <hex of the last n bytes of D2>` (n = 6 … 16), for example with the helper `oracle.raw(b\"ANSWER \" + D2[10:].hex().encode())` in the skeleton. The oracle replies `FLAG(M2)=<value>` if you are right (otherwise `Wrong`).\n\n**Submit:** the value after `FLAG(M2)=`.\n*Report question: show how each byte of D2 is obtained and compute the last bytes of P2 = C1 ⊕ D2.*",
+      "solution": "In manual_attack.py: for K=1 find i with Valid; D2[15] = i ^ 0x01. For K=2 set CC1[15] = D2[15] ^ 0x02, try CC1[14] = i, D2[14] = i ^ 0x02; and so on for 6 bytes. Send b'ANSWER ' + hex(D2[10:]). Beware: for K=1 two values can be Valid (a longer valid padding): check by changing CC1[14].",
+      "solution_penalized": true,
+      "hints": [
+        {
+          "title": "Idea",
+          "content": "Valid padding means the last byte of `D2 ⊕ CC1` is 0x01 (usually). So `D2[15] = CC1[15] ⊕ 0x01` for the CC1[15] value that makes the oracle say `Valid`.",
+          "hint_penalty": 5,
+          "order": 0
+        },
+        {
+          "title": "Next bytes",
+          "content": "For K = 2 set `CC1[15] = D2[15] ⊕ 0x02`, search `CC1[14]`; then `D2[14] = CC1[14] ⊕ 0x02`. In general the already known bytes must be set to `D2[j] ⊕ K`.",
+          "hint_penalty": 10,
+          "order": 1
+        },
+        {
+          "title": "The proof",
+          "content": "Collect the 6 last bytes as hex, e.g. `D2[10:].hex()`, and send them with `ANSWER <hex>` on port 5000. Remember: D2 belongs to the **second** block (C2) and the oracle is queried with `IV + CC1 + C2`.",
+          "hint_penalty": 20,
+          "order": 2
+        }
+      ],
+      "incorrect_answer_limit": 10,
+      "attachments": [],
+      "max_score": 45,
+      "reference_solution": [],
+      "mitre_techniques": [],
+      "expected_commands": [],
+      "commands_required": false
+    },
+    {
+      "title": "Mission 3 – Automate the attack on Level 1",
+      "level_type": "TRAINING_LEVEL",
+      "order": 4,
+      "estimated_duration": 50,
+      "minimal_possible_solve_time": null,
+      "answer": null,
+      "answer_variable_name": "flag_m3_level1",
+      "variant_answers": true,
+      "content": "## Objective\nAutomate the attack and recover the **complete** Level-1 secret message (all blocks, including the first one – use the IV as the \"previous block\" – and remove the padding). Use `~/lab/auto_attack.py` as a skeleton.\n\n**Prove it:** send the line `MESSAGE <the secret text>` on a connection to port 5000 (helper: `oracle.raw(b\"MESSAGE \" + msg)`). The oracle replies `FLAG(M3)=<value>` if the message is exactly right.\n\n**Submit:** the value after `FLAG(M3)=`.\n*Report question: explain your algorithm and why the first byte needs a second check (false positives).*",
+      "solution": "Reference algorithm: for each block n, for K in 1..16: set CC1 so that already known bytes decrypt to K, try 256 values for byte 16-K with a zero IV and C2=block n, take Valid (for K=1 check that changing byte 14 still gives Valid), D[16-K] = i ^ K. P_n = previous block XOR D_n. Strip the padding and send b'MESSAGE ' + message.",
+      "solution_penalized": true,
+      "hints": [
+        {
+          "title": "Structure",
+          "content": "Treat every pair (previous block, block n) as the C1/C2 pair of the manual attack. For block 1 the previous block is the IV.",
+          "hint_penalty": 5,
+          "order": 0
+        },
+        {
+          "title": "False positives",
+          "content": "When K = 1 the padding 0x02 0x02 can also look valid if byte 14 happens to be 0x02. After a hit, flip byte 14 of CC1 and ask again; accept only if it is still Valid.",
+          "hint_penalty": 10,
+          "order": 1
+        },
+        {
+          "title": "Finish",
+          "content": "Collect `P_n = prev ⊕ D_n` for all blocks, remove the padding (last byte = number of padding bytes), and send `MESSAGE <text>`. The message is 29 characters long.",
+          "hint_penalty": 20,
+          "order": 2
+        }
+      ],
+      "incorrect_answer_limit": 10,
+      "attachments": [],
+      "max_score": 50,
+      "reference_solution": [],
+      "mitre_techniques": [],
+      "expected_commands": [],
+      "commands_required": false
+    },
+    {
+      "title": "Mission 4 – Padding oracle attack (Level 2)",
+      "level_type": "TRAINING_LEVEL",
+      "order": 5,
+      "estimated_duration": 30,
+      "minimal_possible_solve_time": null,
+      "answer": null,
+      "answer_variable_name": "flag_m4_level2",
+      "variant_answers": true,
+      "content": "## Objective\nThe Level-2 oracle (10.1.26.11, **port 6000**) generates a **new key and IV for every connection** and hides a longer secret sentence. Use your automated program: connect once, read `IV + ciphertext`, attack **all** blocks inside that same connection, remove the padding and print the message.\n\n**Submit:** the complete secret sentence exactly as recovered (no flag prefix).\n*Report question: include your code and screenshots, and explain why a new connection gives a different ciphertext although the message is the same.*",
+      "solution": "Run the Mission 3 program against port 6000 in a single connection; the output is the secret sentence.",
+      "solution_penalized": true,
+      "hints": [
+        {
+          "title": "Same program",
+          "content": "The algorithm is the same as for Level 1; only the port changes and the message has more blocks (expect a few minutes of queries at most).",
+          "hint_penalty": 5,
+          "order": 0
+        },
+        {
+          "title": "One connection",
+          "content": "Key and IV change with every connection. Do all queries for one ciphertext on the connection that delivered it, never reconnect in the middle of the attack.",
+          "hint_penalty": 10,
+          "order": 1
+        },
+        {
+          "title": "Padding",
+          "content": "The last block ends with PKCS#7 padding: the value of the last byte tells how many bytes to remove before you print (and submit) the sentence.",
+          "hint_penalty": 20,
+          "order": 2
+        }
+      ],
+      "incorrect_answer_limit": 10,
+      "attachments": [],
+      "max_score": 75,
+      "reference_solution": [],
+      "mitre_techniques": [],
+      "expected_commands": [],
+      "commands_required": false
+    }
+  ],
+  "estimated_duration": 145
+}

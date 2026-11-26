@@ -1,0 +1,57 @@
+---
+# SEED Ubuntu 20.04 VM: runs the two padding oracles that the Docker container provided in the original lab.
+# Students never log in here.
+- name: Make sure the Python crypto library is installed
+  apt:
+    name: python3-cryptography
+    state: present
+    update_cache: yes
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+
+- name: Lab directories
+  file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /opt/lab, mode: "0755" }
+    - { path: /opt/lab/secrets, mode: "0700" }
+
+- name: Write the secrets of this sandbox
+  copy:
+    content: "{{ item.value }}\n"
+    dest: "/opt/lab/secrets/{{ item.name }}"
+    owner: root
+    group: root
+    mode: "0600"
+  loop:
+    - { name: m2, value: "{{ flag_m2_manual }}" }
+    - { name: m3, value: "{{ flag_m3_level1 }}" }
+    - { name: m4, value: "{{ flag_m4_level2 }}" }
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+
+- name: Oracle program
+  copy:
+    src: oracle.py
+    dest: /opt/lab/oracle.py
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: systemd unit
+  copy:
+    src: lab-oracle.service
+    dest: /etc/systemd/system/lab-oracle.service
+    mode: "0644"
+
+- name: Enable and start the oracle
+  systemd:
+    name: lab-oracle
+    daemon_reload: yes
+    enabled: yes
+    state: restarted

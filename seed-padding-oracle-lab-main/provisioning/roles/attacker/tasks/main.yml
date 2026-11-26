@@ -1,0 +1,76 @@
+---
+# SEED Ubuntu 20.04 VM: the student machine.
+- name: Add host aliases to /etc/hosts
+  lineinfile:
+    path: /etc/hosts
+    line: "{{ item.ip }} {{ item.name }}"
+  loop:
+    - { ip: 10.1.26.11, name: oracle }
+    - { ip: 10.1.26.1, name: router }
+
+# The SEED VM normally ships with these; installing is a no-op when they are present.
+- name: Make sure the lab tools are installed
+  apt:
+    name: [netcat-openbsd, openssl, xxd, python3, iputils-ping]
+    state: present
+    update_cache: yes
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+
+- name: Lab directories
+  file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.owner }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /opt/lab, owner: root, mode: "0755" }
+    - { path: /opt/lab/secrets, owner: root, mode: "0700" }
+    - { path: /home/seed/lab, owner: seed, mode: "0755" }
+    - { path: /home/seed/lab/task1, owner: seed, mode: "0755" }
+
+- name: Write the secret of Mission 1 (root only)
+  copy:
+    content: "{{ flag_m1_padding }}"
+    dest: /opt/lab/secrets/m1
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+# Mission 1: the student receives only the ciphertext, the key and the IV.
+- name: Random key and IV for Mission 1
+  shell: |
+    openssl rand -hex 16 > /home/seed/lab/task1/key.txt
+    openssl rand -hex 16 > /home/seed/lab/task1/iv.txt
+  args:
+    creates: /home/seed/lab/task1/iv.txt
+
+- name: Encrypt the secret of Mission 1
+  shell: >
+    openssl enc -aes-128-cbc -e
+    -K "$(cat /home/seed/lab/task1/key.txt)" -iv "$(cat /home/seed/lab/task1/iv.txt)"
+    -in /opt/lab/secrets/m1 -out /home/seed/lab/task1/secret.enc
+  args:
+    creates: /home/seed/lab/task1/secret.enc
+
+- name: Ownership of the Mission 1 files
+  file:
+    path: "/home/seed/lab/task1/{{ item }}"
+    owner: seed
+    group: seed
+    mode: "0644"
+  loop: [key.txt, iv.txt, secret.enc]
+
+- name: Starter code for the student
+  copy:
+    src: "starter/{{ item.name }}"
+    dest: "/home/seed/lab/{{ item.name }}"
+    owner: seed
+    group: seed
+    mode: "{{ item.mode }}"
+  loop:
+    - { name: manual_attack.py, mode: "0755" }
+    - { name: auto_attack.py, mode: "0755" }
+    - { name: README.txt, mode: "0644" }

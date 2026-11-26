@@ -1,0 +1,9 @@
+This scenario is adapted from:
+
+1. The working seed-bof-lab CyberRangeCZ sandbox (topology, accounts and playbook layout).
+
+2. SEED Labs – Padding Oracle Attack Lab (Crypto_Padding_Oracle_1)
+   Copyright © 2021 Wenliang Du. https://seedsecuritylabs.org
+   License: Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0).
+   The skeleton `manual_attack.py` is derived from the SEED Labs Labsetup file of the same name.
+   The SEED copyright notice must be retained when redistributing SEED-derived adaptations.
